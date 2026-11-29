@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Footprints } from 'lucide-react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -77,6 +78,17 @@ const _mouse = new THREE.Vector2();
 const _targetFogColor = new THREE.Color();
 const _camGoalPos = new THREE.Vector3();
 const _camGoalTarget = new THREE.Vector3();
+const _camFwd = new THREE.Vector3();
+const _camRight = new THREE.Vector3();
+const _moveVec = new THREE.Vector3();
+const _walkHit = new THREE.Vector3();
+const _groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+function shortestAngleLerp(current: number, target: number, factor: number): number {
+  let diff = ((target - current + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return current + diff * factor;
+}
 
 export const TimeTravelerCanvas: React.FC<TimeTravelerCanvasProps> = ({
   currentStage,
@@ -119,11 +131,15 @@ export const TimeTravelerCanvas: React.FC<TimeTravelerCanvasProps> = ({
   const celebrateFnRef = useRef<(() => void) | null>(null);
   const stagesMapRef = useRef<Record<StageId, StageContext> | null>(null);
   const travelerRef = useRef<ReturnType<typeof createTimeTraveler> | null>(null);
+  const keysPressedRef = useRef<Record<string, boolean>>({});
+  const dpadInputRef = useRef<{ x: number; z: number }>({ x: 0, z: 0 });
+  const walkTargetRef = useRef<THREE.Vector3 | null>(null);
 
   // Trigger stage transition camera glide when stage changes
   useEffect(() => {
     transitionRef.current.active = true;
     transitionRef.current.warpPulse = 1.0;
+    walkTargetRef.current = null;
 
     const stages = stagesMapRef.current;
     const traveler = travelerRef.current;
@@ -344,7 +360,48 @@ export const TimeTravelerCanvas: React.FC<TimeTravelerCanvasProps> = ({
       renderer.compile(scene, camera);
     }
 
-    // 5. Raycasting for 3D Interaction
+    // Walk destination ring indicator on ground
+    const walkMarkerMat = new THREE.MeshBasicMaterial({
+      color: 0x0284c7,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const walkMarker = new THREE.Mesh(new THREE.RingGeometry(0.28, 0.42, 24), walkMarkerMat);
+    walkMarker.rotation.x = -Math.PI / 2;
+    walkMarker.position.y = 0.035;
+    scene.add(walkMarker);
+
+    // Keyboard movement listeners (WASD / Arrow keys + Space jump)
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      keysPressedRef.current[e.code] = true;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        traveler.celebrate();
+      }
+      if (
+        e.code === 'KeyW' ||
+        e.code === 'KeyA' ||
+        e.code === 'KeyS' ||
+        e.code === 'KeyD' ||
+        e.code === 'ArrowUp' ||
+        e.code === 'ArrowDown' ||
+        e.code === 'ArrowLeft' ||
+        e.code === 'ArrowRight'
+      ) {
+        walkTargetRef.current = null; // Manual keyboard overrides click-walk
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      keysPressedRef.current[e.code] = false;
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+
+    // 5. Raycasting for 3D Object Interaction & Click-Ground-to-Walk
     const raycaster = new THREE.Raycaster();
     let pointerDownPos = { x: 0, y: 0 };
     let lastHoverCheck = 0;
@@ -366,24 +423,47 @@ export const TimeTravelerCanvas: React.FC<TimeTravelerCanvasProps> = ({
 
       updateMouseNDC(e.clientX, e.clientY);
       const activeStage = stages[propsRef.current.currentStage];
-      if (!activeStage || activeStage.clickables.length === 0) return;
-
       raycaster.setFromCamera(_mouse, camera);
-      const hits = raycaster.intersectObjects(activeStage.clickables, false);
-      if (hits.length === 0) return;
 
-      const hit = hits[0].object;
-      if (hit.userData.topicId && propsRef.current.onSelectTopicFrom3D) {
-        propsRef.current.onSelectTopicFrom3D(hit.userData.topicId);
-      } else if (hit.userData.action === 'enter-portal' && propsRef.current.onPortalActivateFrom3D) {
-        propsRef.current.onPortalActivateFrom3D();
-      } else if (hit.userData.action === 'inspect-machine') {
-        traveler.celebrate();
-      } else if (
-        typeof hit.userData.crystalIndex === 'number' &&
-        propsRef.current.onCrystalClickFrom3D
-      ) {
-        propsRef.current.onCrystalClickFrom3D(hit.userData.crystalIndex);
+      if (activeStage && activeStage.clickables.length > 0) {
+        const hits = raycaster.intersectObjects(activeStage.clickables, false);
+        if (hits.length > 0) {
+          const hit = hits[0].object;
+          if (hit.userData.topicId && propsRef.current.onSelectTopicFrom3D) {
+            propsRef.current.onSelectTopicFrom3D(hit.userData.topicId);
+            return;
+          } else if (
+            hit.userData.action === 'enter-portal' &&
+            propsRef.current.onPortalActivateFrom3D
+          ) {
+            propsRef.current.onPortalActivateFrom3D();
+            return;
+          } else if (hit.userData.action === 'inspect-machine') {
+            traveler.celebrate();
+            return;
+          } else if (
+            typeof hit.userData.crystalIndex === 'number' &&
+            propsRef.current.onCrystalClickFrom3D
+          ) {
+            propsRef.current.onCrystalClickFrom3D(hit.userData.crystalIndex);
+            return;
+          }
+        }
+      }
+
+      // Click empty plaza ground -> walk student there!
+      if (raycaster.ray.intersectPlane(_groundPlane, _walkHit)) {
+        const maxR = propsRef.current.currentStage === StageId.Stage4TimePuzzle ? 7.2 : 8.4;
+        const dist = Math.hypot(_walkHit.x, _walkHit.z);
+        if (dist <= 16) {
+          if (dist > maxR) {
+            _walkHit.multiplyScalar(maxR / dist);
+          }
+          if (!walkTargetRef.current) {
+            walkTargetRef.current = new THREE.Vector3();
+          }
+          walkTargetRef.current.set(_walkHit.x, 0, _walkHit.z);
+        }
       }
     };
 
@@ -394,7 +474,7 @@ export const TimeTravelerCanvas: React.FC<TimeTravelerCanvasProps> = ({
 
       const activeStage = stages[propsRef.current.currentStage];
       if (!activeStage || activeStage.clickables.length === 0) {
-        renderer.domElement.style.cursor = 'grab';
+        renderer.domElement.style.cursor = 'pointer';
         return;
       }
       updateMouseNDC(e.clientX, e.clientY);
@@ -491,9 +571,90 @@ export const TimeTravelerCanvas: React.FC<TimeTravelerCanvasProps> = ({
         camera.updateProjectionMatrix();
       }
 
+      // Character movement (Keyboard / D-Pad / Click-ground)
+      const keys = keysPressedRef.current;
+      const dpad = dpadInputRef.current;
+      let inputX = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0) + dpad.x;
+      let inputZ = (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) - (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0) - dpad.z;
+
+      let isMoving = false;
+      const walkSpeed = 3.4;
+
+      if (Math.abs(inputX) > 0.01 || Math.abs(inputZ) > 0.01) {
+        walkTargetRef.current = null;
+        camera.getWorldDirection(_camFwd);
+        _camFwd.y = 0;
+        if (_camFwd.lengthSq() < 0.001) _camFwd.set(0, 0, -1);
+        _camFwd.normalize();
+        _camRight.set(-_camFwd.z, 0, _camFwd.x);
+
+        _moveVec
+          .set(0, 0, 0)
+          .addScaledVector(_camFwd, inputZ)
+          .addScaledVector(_camRight, inputX);
+
+        if (_moveVec.lengthSq() > 0.001) {
+          _moveVec.normalize();
+          traveler.group.position.x += _moveVec.x * walkSpeed * delta;
+          traveler.group.position.z += _moveVec.z * walkSpeed * delta;
+          const targetYaw = Math.atan2(_moveVec.x, _moveVec.z);
+          traveler.group.rotation.y = shortestAngleLerp(
+            traveler.group.rotation.y,
+            targetYaw,
+            1 - Math.exp(-12 * delta)
+          );
+          isMoving = true;
+        }
+      } else if (walkTargetRef.current) {
+        const dx = walkTargetRef.current.x - traveler.group.position.x;
+        const dz = walkTargetRef.current.z - traveler.group.position.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.14) {
+          const step = Math.min(dist, walkSpeed * delta);
+          traveler.group.position.x += (dx / dist) * step;
+          traveler.group.position.z += (dz / dist) * step;
+          const targetYaw = Math.atan2(dx, dz);
+          traveler.group.rotation.y = shortestAngleLerp(
+            traveler.group.rotation.y,
+            targetYaw,
+            1 - Math.exp(-12 * delta)
+          );
+          isMoving = true;
+
+          walkMarker.position.set(walkTargetRef.current.x, 0.035, walkTargetRef.current.z);
+          const pulse = 0.85 + Math.sin(elapsed * 8) * 0.15;
+          walkMarker.scale.setScalar(pulse);
+          walkMarkerMat.opacity = 0.85;
+        } else {
+          walkTargetRef.current = null;
+          walkMarkerMat.opacity = 0;
+        }
+      } else if (walkMarkerMat.opacity > 0) {
+        walkMarkerMat.opacity = 0;
+      }
+
+      // Clamp character inside safe walkable plaza perimeter
+      const maxWalkR = stageId === StageId.Stage4TimePuzzle ? 7.2 : 8.4;
+      const curR = Math.hypot(traveler.group.position.x, traveler.group.position.z);
+      if (curR > maxWalkR) {
+        const scaleBack = maxWalkR / curR;
+        traveler.group.position.x *= scaleBack;
+        traveler.group.position.z *= scaleBack;
+      }
+      // Keep clear of Stage 1 Time Machine dais center
+      if (stageId === StageId.Stage1Hub) {
+        const mx = traveler.group.position.x - 0;
+        const mz = traveler.group.position.z - -1.6;
+        const md = Math.hypot(mx, mz);
+        if (md > 0.001 && md < 2.55) {
+          traveler.group.position.x = (mx / md) * 2.55;
+          traveler.group.position.z = -1.6 + (mz / md) * 2.55;
+        }
+      }
+
       // Update active stage & character
       stages[stageId].update(elapsed, delta);
-      traveler.update(elapsed, delta);
+      traveler.update(elapsed, delta, isMoving);
       skyDome.rotation.y = elapsed * 0.012;
 
       // Update celebration particles
@@ -529,6 +690,8 @@ export const TimeTravelerCanvas: React.FC<TimeTravelerCanvasProps> = ({
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       resizeObs.disconnect();
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
       controls.removeEventListener('start', cancelCameraGlide);
       controls.dispose();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
@@ -557,9 +720,96 @@ export const TimeTravelerCanvas: React.FC<TimeTravelerCanvasProps> = ({
     };
   }, []);
 
+  const setDpad = (x: number, z: number) => {
+    dpadInputRef.current = { x, z };
+  };
+
+  // Position D-pad on the opposite open 3D corner of the active stage panel
+  const dpadCornerClass =
+    currentStage === StageId.Stage3VerbHunter || currentStage === StageId.Stage5FinalMission
+      ? 'left-4 bottom-4'
+      : currentStage === StageId.Stage2Library
+        ? 'right-4 bottom-24'
+        : 'right-4 bottom-4';
+
   return (
     <div className="relative w-full h-full overflow-hidden bg-[#87cefa]">
       <div ref={mountRef} className="w-full h-full" />
+
+      {/* Compact On-Screen Character Movement Controls (Desktop open corner) */}
+      {!contextLost && (
+        <div
+          className={`hidden lg:flex flex-col items-center gap-1.5 fixed ${dpadCornerClass} z-20 pointer-events-auto select-none`}
+        >
+          <div className="rounded-xl border border-white/20 bg-[#0b1120]/85 p-2 shadow-xl">
+            <div className="grid grid-cols-3 gap-1 w-[108px]">
+              <div />
+              <button
+                type="button"
+                aria-label="Jalan maju"
+                onPointerDown={() => setDpad(0, -1)}
+                onPointerUp={() => setDpad(0, 0)}
+                onPointerLeave={() => setDpad(0, 0)}
+                onPointerCancel={() => setDpad(0, 0)}
+                className="h-8 rounded-md bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-slate-100 flex items-center justify-center transition-colors"
+              >
+                <ArrowUp className="w-4 h-4" />
+              </button>
+              <div />
+
+              <button
+                type="button"
+                aria-label="Jalan ke kiri"
+                onPointerDown={() => setDpad(-1, 0)}
+                onPointerUp={() => setDpad(0, 0)}
+                onPointerLeave={() => setDpad(0, 0)}
+                onPointerCancel={() => setDpad(0, 0)}
+                className="h-8 rounded-md bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-slate-100 flex items-center justify-center transition-colors"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Lompat"
+                title="Lompat (Spasi)"
+                onClick={() => celebrateFnRef.current?.()}
+                className="h-8 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center justify-center transition-colors"
+              >
+                <Footprints className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Jalan ke kanan"
+                onPointerDown={() => setDpad(1, 0)}
+                onPointerUp={() => setDpad(0, 0)}
+                onPointerLeave={() => setDpad(0, 0)}
+                onPointerCancel={() => setDpad(0, 0)}
+                className="h-8 rounded-md bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-slate-100 flex items-center justify-center transition-colors"
+              >
+                <ArrowRight className="w-4 h-4" />
+              </button>
+
+              <div />
+              <button
+                type="button"
+                aria-label="Jalan mundur"
+                onPointerDown={() => setDpad(0, 1)}
+                onPointerUp={() => setDpad(0, 0)}
+                onPointerLeave={() => setDpad(0, 0)}
+                onPointerCancel={() => setDpad(0, 0)}
+                className="h-8 rounded-md bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-slate-100 flex items-center justify-center transition-colors"
+              >
+                <ArrowDown className="w-4 h-4" />
+              </button>
+              <div />
+            </div>
+            <div className="mt-1.5 text-[10px] text-slate-300 text-center whitespace-nowrap">
+              WASD / Klik Lantai · Spasi
+            </div>
+          </div>
+        </div>
+      )}
+
       {contextLost && (
         <div className="absolute inset-0 flex items-center justify-center bg-[#090e1a] text-center p-6">
           <div className="max-w-md rounded-xl border border-white/15 bg-slate-900/95 p-6">

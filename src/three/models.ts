@@ -10,7 +10,7 @@ import {
 
 export interface CharacterController {
   group: THREE.Group;
-  update: (elapsed: number, delta: number) => void;
+  update: (elapsed: number, delta: number, isMoving?: boolean) => void;
   celebrate: () => void;
 }
 
@@ -336,21 +336,14 @@ export function createTimeTraveler(glowTex: THREE.Texture): CharacterController 
 
   let jumpTimer = 0;
   let blinkCycle = 0;
+  let walkPhase = 0;
 
   return {
     group: root,
     celebrate() {
-      jumpTimer = 0.9;
+      jumpTimer = 0.85;
     },
-    update(elapsed: number, delta: number) {
-      // Cheerful rhythmic breathing & friendly head tilt
-      const bounce = Math.abs(Math.sin(elapsed * 2.6)) * 0.022;
-      bodyPivot.position.y = bounce;
-      leftArm.rotation.x = Math.sin(elapsed * 2.2) * 0.11;
-      rightArm.rotation.x = -Math.sin(elapsed * 2.2) * 0.11;
-      headGroup.rotation.y = Math.sin(elapsed * 0.95) * 0.14;
-      headGroup.rotation.z = Math.sin(elapsed * 1.4) * 0.045;
-
+    update(elapsed: number, delta: number, isMoving = false) {
       // Natural eye blinking every ~3.4 seconds
       blinkCycle = (blinkCycle + delta) % 3.4;
       const isBlinking = blinkCycle > 3.24;
@@ -359,20 +352,61 @@ export function createTimeTraveler(glowTex: THREE.Texture): CharacterController 
         ep.scale.y = THREE.MathUtils.damp(ep.scale.y, eyeScaleY, 28, delta);
       });
 
+      if (isMoving) {
+        walkPhase += delta * 10.5;
+      }
+
       if (jumpTimer > 0) {
         jumpTimer = Math.max(0, jumpTimer - delta);
-        const phase = 1 - jumpTimer / 0.9;
+        const phase = 1 - jumpTimer / 0.85;
         const arc = Math.sin(phase * Math.PI) * 0.58;
         bodyPivot.position.y = arc;
         rightArm.rotation.z = Math.sin(phase * Math.PI) * 2.4;
         leftArm.rotation.z = -Math.sin(phase * Math.PI) * 1.8;
         leftLeg.rotation.x = Math.sin(phase * Math.PI) * 0.25;
         rightLeg.rotation.x = -Math.sin(phase * Math.PI) * 0.25;
+      } else if (isMoving) {
+        // Energetic natural walking stride
+        const stride = Math.sin(walkPhase);
+        const bob = Math.abs(Math.sin(walkPhase)) * 0.055;
+        bodyPivot.position.y = THREE.MathUtils.damp(bodyPivot.position.y, bob, 16, delta);
+        bodyPivot.rotation.z = THREE.MathUtils.damp(bodyPivot.rotation.z, stride * 0.035, 14, delta);
+
+        leftLeg.rotation.x = stride * 0.65;
+        rightLeg.rotation.x = -stride * 0.65;
+
+        leftArm.rotation.x = -stride * 0.52;
+        rightArm.rotation.x = stride * 0.52;
+        leftArm.rotation.z = THREE.MathUtils.damp(leftArm.rotation.z, 0.14, 10, delta);
+        rightArm.rotation.z = THREE.MathUtils.damp(rightArm.rotation.z, -0.14, 10, delta);
+
+        headGroup.rotation.y = THREE.MathUtils.damp(headGroup.rotation.y, 0, 8, delta);
+        headGroup.rotation.z = THREE.MathUtils.damp(headGroup.rotation.z, -stride * 0.03, 10, delta);
       } else {
+        // Cheerful rhythmic breathing & friendly head tilt when idle
+        const bounce = Math.abs(Math.sin(elapsed * 2.6)) * 0.022;
+        bodyPivot.position.y = THREE.MathUtils.damp(bodyPivot.position.y, bounce, 10, delta);
+        bodyPivot.rotation.z = THREE.MathUtils.damp(bodyPivot.rotation.z, 0, 10, delta);
+
+        leftArm.rotation.x = THREE.MathUtils.damp(
+          leftArm.rotation.x,
+          Math.sin(elapsed * 2.2) * 0.11,
+          10,
+          delta
+        );
+        rightArm.rotation.x = THREE.MathUtils.damp(
+          rightArm.rotation.x,
+          -Math.sin(elapsed * 2.2) * 0.11,
+          10,
+          delta
+        );
         rightArm.rotation.z = THREE.MathUtils.damp(rightArm.rotation.z, -0.14, 8, delta);
         leftArm.rotation.z = THREE.MathUtils.damp(leftArm.rotation.z, 0.14, 8, delta);
-        leftLeg.rotation.x = THREE.MathUtils.damp(leftLeg.rotation.x, 0, 8, delta);
-        rightLeg.rotation.x = THREE.MathUtils.damp(rightLeg.rotation.x, 0, 8, delta);
+        leftLeg.rotation.x = THREE.MathUtils.damp(leftLeg.rotation.x, 0, 10, delta);
+        rightLeg.rotation.x = THREE.MathUtils.damp(rightLeg.rotation.x, 0, 10, delta);
+
+        headGroup.rotation.y = Math.sin(elapsed * 0.95) * 0.14;
+        headGroup.rotation.z = Math.sin(elapsed * 1.4) * 0.045;
       }
     },
   };
