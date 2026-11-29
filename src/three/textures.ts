@@ -184,3 +184,149 @@ export function createSoftGlowTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+
+export function createBuildingFacadeTexture(
+  maxAnisotropy: number,
+  wallHex = '#e2e8f0',
+  glassHex = '#38bdf8'
+): THREE.CanvasTexture {
+  const w = 256;
+  const h = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = wallHex;
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle horizontal concrete bands
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.25)';
+  const rows = 14;
+  const cols = 6;
+  const padX = 14;
+  const padY = 18;
+  const cellW = (w - padX * 2) / cols;
+  const cellH = (h - padY * 2) / rows;
+
+  for (let r = 0; r < rows; r++) {
+    ctx.fillRect(0, padY + r * cellH - 3, w, 3);
+    for (let c = 0; c < cols; c++) {
+      const wx = padX + c * cellW + 5;
+      const wy = padY + r * cellH + 5;
+      const ww = cellW - 10;
+      const wh = cellH - 12;
+
+      const winGrad = ctx.createLinearGradient(wx, wy, wx, wy + wh);
+      winGrad.addColorStop(0, '#bae6fd');
+      winGrad.addColorStop(0.55, glassHex);
+      winGrad.addColorStop(1, '#1e40af');
+      ctx.fillStyle = winGrad;
+      ctx.fillRect(wx, wy, ww, wh);
+
+      // Sunlit reflection diagonal
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.32)';
+      ctx.beginPath();
+      ctx.moveTo(wx, wy);
+      ctx.lineTo(wx + ww * 0.55, wy);
+      ctx.lineTo(wx, wy + wh * 0.6);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+export function createCityPlazaTexture(
+  maxAnisotropy: number,
+  plazaHex = '#e2e8f0',
+  accentHex = '#0284c7',
+  trimHex = '#d97706'
+): THREE.CanvasTexture {
+  const size = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  const cx = size / 2;
+  const cy = size / 2;
+
+  // Outer grass / city park ground beyond the avenue
+  ctx.fillStyle = '#4ade80';
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle grass texture
+  ctx.fillStyle = 'rgba(22, 163, 74, 0.28)';
+  for (let i = 0; i < 400; i++) {
+    const gx = ((i * 73) % size);
+    const gy = ((i * 137) % size);
+    ctx.fillRect(gx, gy, 10, 4);
+  }
+
+  // City Avenue Asphalt Ring
+  ctx.fillStyle = '#334155';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 420, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Dashed lane lines on the circular city avenue
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 4;
+  ctx.setLineDash([22, 22]);
+  ctx.beginPath();
+  ctx.arc(cx, cy, 370, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Curb / Sidewalk ring
+  ctx.fillStyle = '#cbd5e1';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 325, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Central Sunlit Stone Plaza
+  ctx.fillStyle = plazaHex;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 305, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Crisp paving tile grid clipped to central plaza
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, 305, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.08)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i <= size; i += 32) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, size);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, i);
+    ctx.lineTo(size, i);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Decorative plaza rings
+  [280, 210, 120].forEach((r, idx) => {
+    ctx.strokeStyle = idx % 2 === 0 ? accentHex : trimHex;
+    ctx.globalAlpha = 0.55;
+    ctx.lineWidth = idx === 0 ? 5 : 3;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+  });
+  ctx.globalAlpha = 1;
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}

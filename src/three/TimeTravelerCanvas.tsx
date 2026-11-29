@@ -10,7 +10,7 @@ import {
   createStage3VerbHunter,
   createStage4TimePuzzle,
   createStage5FinalSanctum,
-  createStarfieldDome,
+  createSunnySkyDome,
   createTimeTraveler,
   StageContext,
 } from './models';
@@ -38,35 +38,35 @@ const STAGE_PRESETS: Record<StageId, StageCameraPreset> = {
   [StageId.Stage1Hub]: {
     pos: new THREE.Vector3(-1.4, 3.2, 6.4),
     target: new THREE.Vector3(0.8, 1.5, -1.6),
-    fogHex: 0x090e1a,
+    fogHex: 0x87cefa,
     travelerPos: new THREE.Vector3(-2.3, 0, 0.8),
     travelerRotY: 0.45,
   },
   [StageId.Stage2Library]: {
     pos: new THREE.Vector3(0, 4.6, 4.8),
     target: new THREE.Vector3(0, 1.35, -4.6),
-    fogHex: 0x111524,
+    fogHex: 0x93d5ff,
     travelerPos: new THREE.Vector3(0, 0, -0.5),
     travelerRotY: Math.PI,
   },
   [StageId.Stage3VerbHunter]: {
     pos: new THREE.Vector3(0, 4.2, 5.2),
     target: new THREE.Vector3(0, 1.4, -4.2),
-    fogHex: 0x151124,
+    fogHex: 0x7ec8f2,
     travelerPos: new THREE.Vector3(-1.8, 0, -0.4),
     travelerRotY: 0.35,
   },
   [StageId.Stage4TimePuzzle]: {
     pos: new THREE.Vector3(0, 4.8, 6.5),
     target: new THREE.Vector3(0, 1.4, -2.5),
-    fogHex: 0x0a1322,
+    fogHex: 0x8fd3fe,
     travelerPos: new THREE.Vector3(-2.5, 0, 0.6),
     travelerRotY: 0.5,
   },
   [StageId.Stage5FinalMission]: {
     pos: new THREE.Vector3(0, 3.8, 6.8),
     target: new THREE.Vector3(0, 1.8, -2.2),
-    fogHex: 0x130f1e,
+    fogHex: 0x9cd8ff,
     travelerPos: new THREE.Vector3(-2.2, 0, 0.8),
     travelerRotY: 0.55,
   },
@@ -215,7 +215,7 @@ export const TimeTravelerCanvas: React.FC<TimeTravelerCanvasProps> = ({
     const scene = new THREE.Scene();
     const initialPreset = STAGE_PRESETS[propsRef.current.currentStage];
     scene.background = new THREE.Color(initialPreset.fogHex);
-    scene.fog = new THREE.FogExp2(initialPreset.fogHex, 0.032);
+    scene.fog = new THREE.FogExp2(initialPreset.fogHex, 0.014);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -239,34 +239,34 @@ export const TimeTravelerCanvas: React.FC<TimeTravelerCanvasProps> = ({
     };
     controls.addEventListener('start', cancelCameraGlide);
 
-    // 3. Three-Point Lighting Rig (<= 3 shadow casters)
-    const hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x0f172a, 0.85);
+    // 3. Bright Outdoor Daylight Three-Point Lighting Rig (<= 3 shadow casters)
+    const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x94a3b8, 1.35);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xfff1d6, 1.85);
-    keyLight.position.set(7, 12, 8);
+    const keyLight = new THREE.DirectionalLight(0xfff7e6, 2.35);
+    keyLight.position.set(10, 16, 10);
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.width = 1024;
     keyLight.shadow.mapSize.height = 1024;
     keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 34;
-    keyLight.shadow.camera.left = -10;
-    keyLight.shadow.camera.right = 10;
-    keyLight.shadow.camera.top = 10;
-    keyLight.shadow.camera.bottom = -10;
+    keyLight.shadow.camera.far = 42;
+    keyLight.shadow.camera.left = -14;
+    keyLight.shadow.camera.right = 14;
+    keyLight.shadow.camera.top = 14;
+    keyLight.shadow.camera.bottom = -14;
     keyLight.shadow.bias = -0.0005;
     keyLight.shadow.normalBias = 0.02;
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.95);
-    rimLight.position.set(-8, 6, -9);
+    const rimLight = new THREE.DirectionalLight(0xbae6fd, 0.85);
+    rimLight.position.set(-8, 7, -9);
     scene.add(rimLight);
 
     // 4. Build Worlds & Explorer Character
     const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
     const glowTex = createGlowSpriteTex();
-    const starDome = createStarfieldDome(glowTex);
-    scene.add(starDome);
+    const skyDome = createSunnySkyDome(glowTex);
+    scene.add(skyDome);
 
     const traveler = createTimeTraveler(glowTex);
     traveler.group.position.copy(initialPreset.travelerPos);
@@ -494,7 +494,7 @@ export const TimeTravelerCanvas: React.FC<TimeTravelerCanvasProps> = ({
       // Update active stage & character
       stages[stageId].update(elapsed, delta);
       traveler.update(elapsed, delta);
-      starDome.rotation.y = elapsed * 0.015;
+      skyDome.rotation.y = elapsed * 0.012;
 
       // Update celebration particles
       if (burstLife > 0) {
@@ -558,7 +558,7 @@ export const TimeTravelerCanvas: React.FC<TimeTravelerCanvasProps> = ({
   }, []);
 
   return (
-    <div className="relative w-full h-full overflow-hidden bg-[#090e1a]">
+    <div className="relative w-full h-full overflow-hidden bg-[#87cefa]">
       <div ref={mountRef} className="w-full h-full" />
       {contextLost && (
         <div className="absolute inset-0 flex items-center justify-center bg-[#090e1a] text-center p-6">
